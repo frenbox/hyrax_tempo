@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Raw data export (tens of GB; see README "Training on your own machine")
+/ztf_photometry_raw/
+/ztf_photometry_raw.tar.gz
+
+# This-machine training runs: rebuilt NPZs/manifests, checkpoints, TensorBoard/mlflow logs.
+# Reproducible via scripts/build_local_dataset.py + `tempo-hyrax --verb train`, not source.
+/local_run/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

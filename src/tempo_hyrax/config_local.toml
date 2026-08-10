@@ -1,0 +1,61 @@
+# Hyrax config template for training TEMPO on a local machine.
+# Copy this file, replace every /path/to/... below, then:
+#
+#     tempo-hyrax --config my_config.toml --verb train
+#
+# See README.md ("Training on your own machine") for the expected data layout.
+
+[general]
+# dev_mode lets our custom [model.TempoEvidential] / [data_set.TempoHyraxDataset]
+# sections exist without being registered in hyrax_default_config.toml.
+dev_mode = true
+results_dir = "/path/to/runs/tempo_hyrax_local"
+log_level = "info"
+
+[model]
+name = "tempo_hyrax.model.TempoEvidential"
+
+[model.TempoEvidential]
+taxonomy_preset = "scheme_a_5c"
+d_model = 128
+n_heads = 8
+n_layers = 4
+dropout = 0.4
+pool = "attn"
+band_mode = "embed"
+time_encoding = "dt_both"
+use_global_features = true
+global_feature_set = "basic"
+global_hidden_dim = 64
+lr = 2.0e-4
+weight_decay = 1.0e-2
+amp = true              # set false on CPU or on a GPU without bf16
+edl_anneal_epochs = 10
+edl_kl_strength = 1.0e-3
+edl_sup_strength = 2.0e-2
+label_smoothing = 0.02
+
+[data_set.TempoHyraxDataset]
+# Channel mean/std over the 4 continuous features, from
+# ../tempo_photometry/compute_event_stats.py. Must match the training data.
+stats_file = "/path/to/feature_stats_day100.npz"
+band_mode = "embed"
+global_feature_set = "basic"
+horizon_days = 100.0
+max_len = 257
+taxonomy_preset = "scheme_a_5c"
+
+# Fixed splits: each group loads its own manifest CSV rather than letting Hyrax
+# fraction-split a single dataset.
+[data_request.train.data]
+dataset_class = "tempo_hyrax.dataset.TempoHyraxDataset"
+data_location = "/path/to/manifests/manifest_train.csv"
+primary_id_field = "object_id"
+
+[data_request.validate.data]
+dataset_class = "tempo_hyrax.dataset.TempoHyraxDataset"
+data_location = "/path/to/manifests/manifest_val.csv"
+primary_id_field = "object_id"
+
+[train]
+epochs = 160

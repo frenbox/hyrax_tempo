@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tempo-hyrax"
+version = "0.1.0"
+description = "TEMPO evidential photometry classifier as a Hyrax model + dataset plugin"
+readme = "README.md"
+requires-python = ">=3.11"        # hyrax 0.10 floor; validated on 3.12
+authors = [{ name = "Sushant Sharma Chaudhary", email = "ssharmac@umn.edu" }]
+
+# Direct imports only. Hyrax drags in the rest of the scientific stack
+# (pytorch-ignite, tensorboard, scikit-learn, mlflow, chromadb, ...) -- see its
+# own metadata; pinning those here would only fight with it.
+dependencies = [
+    "hyrax>=0.10",       # HyraxDataset / hyrax_model registries, training loop
+    "torch>=2.9",        # hyrax's own floor; validated against 2.13
+    "numpy>=1.24",
+    "pandas>=2.0",       # manifest CSVs
+]
+
+[project.optional-dependencies]
+# utils.read_config_file falls back to JSON when PyYAML is missing. Hyrax
+# configs are TOML, so this is only needed if you also read the native
+# tempo_photometry YAML configs.
+yaml = ["pyyaml>=6.0"]
+
+[project.scripts]
+tempo-hyrax = "tempo_hyrax.run_hyrax:main"
+
+[project.urls]
+Hyrax = "https://hyrax.readthedocs.io"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+packages = ["tempo_hyrax"]
+
+[tool.setuptools.package-data]
+tempo_hyrax = ["config_*.toml"]
