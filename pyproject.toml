@@ -37,4 +37,4 @@ package-dir = { "" = "src" }
 packages = ["tempo_hyrax"]
 
 [tool.setuptools.package-data]
-tempo_hyrax = ["config_*.toml"]
+tempo_hyrax = ["config_*.toml", "pretrained/**/*"]

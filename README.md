@@ -13,6 +13,27 @@ tensors, 0 NaN), TensorBoard events, and the fixed train/validate splits all
 come out correctly. It is a functional prototype, **not** a full replacement
 for the native trainer yet (see Gaps).
 
+## Quickstart: classify with the shipped pretrained model
+
+`src/tempo_hyrax/pretrained/scheme_a_5c/` ships a trained checkpoint
+(`checkpoint_epoch_160`, ~89% val accuracy, ~68% on the rarest classes — see
+Gaps for why the minority classes lag) so you can classify real objects without
+training anything first:
+
+```python
+from tempo_hyrax.predict import load_pretrained
+
+predictor = load_pretrained("scheme_a_5c")
+predictor.predict_csv("photometry.csv")       # one object, a raw ZTF photometry.csv
+predictor.predict({"ZTF18...": df1, "ZTF19...": df2})   # many, as a dict of DataFrames
+```
+
+Returns a DataFrame with `pred_class`, per-class probabilities, and evidential
+uncertainty (`vacuity`, `predictive_entropy`) — see `src/tempo_hyrax/predict.py`.
+Works regardless of `cwd` or install mode. The same weights are also usable
+through Hyrax's own `infer` verb via `RawPhotometryHyraxDataset` (see "Hyrax
+interface contracts" below) if you'd rather stay inside Hyrax's tooling.
+
 ## Training on your own machine
 
 This directory is a pip-installable package (`pyproject.toml`). If you already

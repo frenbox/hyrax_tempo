@@ -37,7 +37,8 @@ class TempoPredictor:
     """Loads a trained TempoEvidential checkpoint and classifies raw photometry."""
 
     def __init__(self, checkpoint_path: PhotometryLike, config_path: PhotometryLike, device: str | None = None):
-        config = tomllib.loads(Path(config_path).read_text())
+        config_path = Path(config_path)
+        config = tomllib.loads(config_path.read_text())
         mc = config["model"]["TempoEvidential"]
         dc = config["data_set"]["TempoHyraxDataset"]
 
@@ -46,7 +47,14 @@ class TempoPredictor:
         self.horizon_days = float(dc.get("horizon_days", 100.0))
         self.max_len = int(dc.get("max_len", 257))
 
-        self.stats = FeatureStats.load(Path(dc["stats_file"]))
+        # A relative stats_file is resolved against the config file's own
+        # directory, not the process cwd -- so a config + its stats npz can be
+        # moved/shipped together (see pretrained/scheme_a_5c/) and just work
+        # regardless of where the caller runs from.
+        stats_path = Path(dc["stats_file"])
+        if not stats_path.is_absolute():
+            stats_path = config_path.parent / stats_path
+        self.stats = FeatureStats.load(stats_path)
         self._mean = self.stats.mean.view(1, 1, 4)
         self._std = self.stats.std.view(1, 1, 4)
 
@@ -153,6 +161,21 @@ class TempoPredictor:
         df = pd.read_csv(path)
         oid = object_id or (str(df["obj_id"].iloc[0]) if "obj_id" in df.columns else Path(path).stem)
         return self.predict({oid: df})
+
+
+def load_pretrained(name: str = "scheme_a_5c", device: str | None = None) -> TempoPredictor:
+    """A ready-to-use TempoPredictor from the weights shipped in pretrained/.
+
+    `name` is a subdirectory of pretrained/ (currently only "scheme_a_5c" --
+    checkpoint_epoch_160 from the full local run, ~89% val accuracy; see README).
+    Works regardless of cwd or install mode (editable or not): resolved relative
+    to this installed module's own location, not the caller's cwd.
+    """
+    base = Path(__file__).parent / "pretrained" / name
+    if not base.is_dir():
+        available = sorted(p.name for p in (Path(__file__).parent / "pretrained").iterdir() if p.is_dir())
+        raise ValueError(f"No pretrained bundle {name!r}; available: {available}")
+    return TempoPredictor(base / "weights.pth", base / "inference_config.toml", device=device)
 
 
 def _cli() -> None:
