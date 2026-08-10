@@ -651,3 +651,12 @@ primary_id_field = "object_id"
 dataset_class = "tempo_hyrax.dataset.TempoHyraxDataset"
 data_location = "/home/sushant/Documents/tempo_hyrax/local_run/manifests/manifest_val.csv"
 primary_id_field = "object_id"
+
+[data_request.infer.data]
+# Placeholder -- scripts/run_infer.py overrides data_location at runtime via
+# h.set_config() with a manifest it builds from the given CSV paths. The table
+# has to exist here already: set_config can only override a leaf whose parent
+# path already exists, not create new nested tables from scratch.
+dataset_class = "tempo_hyrax.dataset.RawPhotometryHyraxDataset"
+data_location = "placeholder.csv"
+primary_id_field = "object_id"

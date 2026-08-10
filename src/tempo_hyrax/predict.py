@@ -189,7 +189,10 @@ def _cli() -> None:
     args = ap.parse_args()
 
     predictor = TempoPredictor(args.checkpoint, args.config)
-    frames = {p.stem: pd.read_csv(p) for p in args.csvs}
+    # This project's raw layout is data/<obj_id>/photometry.csv -- every file
+    # shares that basename, so p.stem alone would collide all objects onto the
+    # same id "photometry". Use the parent dir name in that case instead.
+    frames = {(p.parent.name if p.name == "photometry.csv" else p.stem): pd.read_csv(p) for p in args.csvs}
     out = predictor.predict(frames)
     if args.out:
         out.to_csv(args.out, index=False)
