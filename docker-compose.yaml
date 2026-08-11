@@ -1,0 +1,40 @@
+# Runs the TEMPO inference sidecar and attaches it to boom's network, so boom's
+# API reaches it at the hostname its default URL already expects
+# (http://tempo-inference:8500 -- see boom's src/enrichment/models/hyrax.rs).
+#
+#   1. start boom:  cd <boom> && make dev
+#   2. start this:  TEMPO_BUNDLE_DIR=/path/to/model_bundle/run docker compose up
+#
+# boom goes first: its compose project creates the network this one joins.
+services:
+  tempo-inference:
+    build: .
+    image: tempo-hyrax:latest
+    # Both are DNS names on the shared network; boom resolves the model by this
+    # name, so it must match HyraxModelSpec.default_url in hyrax.rs.
+    hostname: tempo-inference
+    container_name: tempo-inference
+    environment:
+      TEMPO_DEVICE: ${TEMPO_DEVICE:-cpu}
+      TEMPO_LOG_LEVEL: ${TEMPO_LOG_LEVEL:-INFO}
+      TEMPO_MODEL_ID: ${TEMPO_MODEL_ID:-tempo_evidential}
+    volumes:
+      # Mounted rather than baked into the image: weights are large, are not in
+      # git, and change independently of this code. Read-only -- the service only
+      # ever loads from here.
+      - ${TEMPO_BUNDLE_DIR:?set TEMPO_BUNDLE_DIR to a bundle dir containing best_evidential.pt, config.json and the stats npz}:/models/tempo:ro
+    ports:
+      # For curling the sidecar directly. boom does not need this -- it reaches
+      # the container over the shared network, not the host.
+      - "${TEMPO_HOST_PORT:-8500}:8500"
+    restart: unless-stopped
+    networks:
+      - boom
+
+networks:
+  boom:
+    # Created by boom's compose project, named <project>_<network>. The project
+    # defaults to boom's directory name, so a checkout in a differently-named
+    # directory needs BOOM_NETWORK set to match `docker network ls`.
+    external: true
+    name: ${BOOM_NETWORK:-boom_boom}

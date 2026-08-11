@@ -159,6 +159,39 @@ no usable photometry, **500** inference failure, **503** bundle not loaded.
 Configuration: `TEMPO_BUNDLE_DIR`, `TEMPO_MODEL_ID`, `TEMPO_DEVICE`,
 `TEMPO_HOST`, `TEMPO_PORT`, `TEMPO_LOG_LEVEL`.
 
+### Running it in Docker, alongside boom
+
+`Dockerfile` + `docker-compose.yaml` here build the sidecar and attach it to the
+network boom's compose project already creates, so boom reaches it at the
+hostname its `default_url` expects. boom starts first — it owns the network:
+
+```bash
+cd <boom> && make dev                    # api :4000, frontend :5173
+cd <hyrax_tempo>                         # then, in another shell
+TEMPO_BUNDLE_DIR=/path/to/model_bundle/run docker compose up --build
+```
+
+`TEMPO_BUNDLE_DIR` is a host path to a bundle directory (the three files above);
+it is bind-mounted read-only at `/models/tempo` rather than baked into the image,
+since weights are large, are not in git, and version independently of this code.
+Other knobs: `TEMPO_HOST_PORT` (default 8500, for curling the sidecar directly —
+boom does not use it), `TEMPO_DEVICE`, `BOOM_NETWORK` (default `boom_boom`; set
+it to match `docker network ls` if boom is checked out in a differently-named
+directory, since compose derives the network name from the project directory).
+
+The image installs CPU-only torch: the CUDA wheels are ~2 GB and this service
+does single-object inference on request. For GPU, swap the extra index in the
+Dockerfile for the matching cuXX one and give the container a device.
+
+Two things worth knowing before the button works end to end:
+
+- boom must be run with `BOOM_BABAMUL__ENABLED=true`. The classify route lives
+  under the `/babamul` scope, which `src/bin/api.rs` only mounts when that flag
+  is set — otherwise the endpoint does not exist at all.
+- boom's compose already has a service named `tempo`. That is **Grafana Tempo**,
+  the tracing backend, and has nothing to do with this model. This service is
+  `tempo-inference`.
+
 **Serving does not import hyrax.** `model.TempoEvidential` is decorated with
 `@hyrax_model`, so importing it drags in the whole training stack
 (pytorch-ignite, tensorboard, mlflow, chromadb, …) and a ~2 min import that

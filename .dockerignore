@@ -1,0 +1,11 @@
+# The build needs pyproject.toml, README.md and src/ -- nothing else. .venv alone
+# is hundreds of MB and would be copied into the context on every build.
+.venv/
+.git/
+.idea/
+.ruff_cache/
+__pycache__/
+*.pyc
+*.egg-info/
+scripts/
+uv.lock
