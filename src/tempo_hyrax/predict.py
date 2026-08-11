@@ -9,6 +9,11 @@ uses at train time (horizon truncation, max_len cap, stat normalization).
     p.predict(df, object_id_col="obj_id")                       # many, one df
     p.predict({"ZTF18...": df1, "ZTF19...": df2})                # many, dict
 
+This is the *training-run* entry point: it takes a run's checkpoint and its
+runtime TOML, and builds a `TempoEvidential` (so it pulls in hyrax). To serve a
+deployed bundle instead, use `tempo_hyrax.serving.TempoBundle`, which skips that
+import entirely. Both share the feature pipeline in `features.py`.
+
 CLI:
     python -m tempo_hyrax.predict --checkpoint ckpt.pt --config runtime_config.toml \
         photometry_a.csv photometry_b.csv --out predictions.csv
@@ -19,16 +24,13 @@ import tomllib
 from pathlib import Path
 from typing import Union
 
-import numpy as np
 import pandas as pd
 import torch
-from torch.nn.utils.rnn import pad_sequence
 
+from .features import FeatureConfig, TempoFeaturePipeline, classify_prepared
 from .model import TempoEvidential
-from .raw_photometry import raw_photometry_to_event_array
 from .taxonomy import get_taxonomy
-from .tempo_model import FeatureStats, _global_features_from_sequence, build_event_tensor
-from .uncertainty import alpha_from_evidence, dirichlet_mean, predictive_entropy, vacuity
+from .tempo_model import FeatureStats
 
 PhotometryLike = Union[pd.DataFrame, str, Path]
 
@@ -41,80 +43,26 @@ class TempoPredictor:
         mc = config["model"]["TempoEvidential"]
         dc = config["data_set"]["TempoHyraxDataset"]
 
-        self.band_mode = str(dc.get("band_mode", "embed"))
-        self.global_feature_set = str(dc.get("global_feature_set", "basic"))
-        self.horizon_days = float(dc.get("horizon_days", 100.0))
-        self.max_len = int(dc.get("max_len", 257))
-
-        self.stats = FeatureStats.load(Path(dc["stats_file"]))
-        self._mean = self.stats.mean.view(1, 1, 4)
-        self._std = self.stats.std.view(1, 1, 4)
-
         taxonomy = get_taxonomy(str(mc.get("taxonomy_preset", "scheme_a_5c")))
         self.class_names = list(taxonomy.broad_classes)
 
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.pipeline = TempoFeaturePipeline(
+            stats=FeatureStats.load(Path(dc["stats_file"])),
+            config=FeatureConfig(
+                band_mode=str(dc.get("band_mode", "embed")),
+                global_feature_set=str(dc.get("global_feature_set", "basic")),
+                horizon_days=float(dc.get("horizon_days", 100.0)),
+                max_len=int(dc.get("max_len", 257)),
+            ),
+            device=torch.device(self.device),
+        )
+
         self.model = TempoEvidential(config)
         ckpt = torch.load(Path(checkpoint_path), map_location="cpu", weights_only=False)
         state = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
         self.model.load_state_dict(state)
         self.model.eval().to(self.device)
-
-    # ---- feature pipeline (mirrors dataset.py's _event_tensor / get_globals) ----
-    def _event_tensor(self, raw: np.ndarray) -> torch.Tensor:
-        if self.horizon_days is not None and raw.shape[0] > 0:
-            end = int(np.searchsorted(raw[:, 0], float(self.horizon_days), side="right"))
-            raw = raw[: max(1, end)]
-        if raw.shape[0] > self.max_len - 1:
-            raw = raw[-(self.max_len - 1):]
-        return build_event_tensor(raw, band_mode=self.band_mode)
-
-    def _prepare_one(self, photometry: pd.DataFrame, object_id: str) -> dict | None:
-        raw = raw_photometry_to_event_array(photometry, obj_id=object_id)
-        if raw.shape[0] == 0:
-            return None
-        events = self._event_tensor(raw)
-        globs = _global_features_from_sequence(events, band_mode=self.band_mode, feature_set=self.global_feature_set)
-        return {"object_id": object_id, "events": events, "globals": globs, "n_events_used": int(events.size(0))}
-
-    def _collate(self, prepared: list[dict]) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        seqs = [p["events"] for p in prepared]
-        lens = torch.tensor([s.size(0) for s in seqs], dtype=torch.long)
-        padded = pad_sequence(seqs, batch_first=True)
-        B, L, _ = padded.shape
-        pad_mask = torch.arange(L).unsqueeze(0).expand(B, L) >= lens.unsqueeze(1)
-
-        cont = (padded[..., :4].float() - self._mean) / (self._std + 1e-8)
-        if self.band_mode == "embed":
-            events = torch.cat([cont, padded[..., 4:5].float()], dim=-1)
-        else:
-            events = torch.cat([cont, padded[..., 4:].float()], dim=-1)
-        globs = torch.stack([p["globals"] for p in prepared], dim=0)
-        return events.to(self.device), pad_mask.to(self.device), globs.to(self.device)
-
-    @torch.no_grad()
-    def _run_batch(self, prepared: list[dict]) -> pd.DataFrame:
-        events, pad_mask, globs = self._collate(prepared)
-        evidence = self.model._evidence(events, pad_mask, globs)
-        alpha = alpha_from_evidence(evidence)
-        probs = dirichlet_mean(alpha).cpu().numpy()
-        vac = vacuity(alpha).cpu().numpy()
-        ent = predictive_entropy(torch.from_numpy(probs)).numpy()
-
-        rows = []
-        for i, p in enumerate(prepared):
-            row = {
-                "object_id": p["object_id"],
-                "n_events_used": p["n_events_used"],
-                "pred_class": self.class_names[int(probs[i].argmax())],
-                "pred_confidence": float(probs[i].max()),
-                "vacuity": float(vac[i]),
-                "predictive_entropy": float(ent[i]),
-            }
-            for c, name in enumerate(self.class_names):
-                row[f"prob_{name}"] = float(probs[i, c])
-            rows.append(row)
-        return pd.DataFrame(rows)
 
     # ---- public API ----
     def predict(self, photometry: pd.DataFrame | dict[str, pd.DataFrame], object_id_col: str = "obj_id",
@@ -135,13 +83,20 @@ class TempoPredictor:
 
         prepared, skipped = [], []
         for object_id, df in groups:
-            p = self._prepare_one(df, str(object_id))
+            p = self.pipeline.prepare(df, str(object_id))
             (prepared if p is not None else skipped).append(p or str(object_id))
 
-        results = []
-        for i in range(0, len(prepared), batch_size):
-            results.append(self._run_batch(prepared[i:i + batch_size]))
-        out = pd.concat(results, ignore_index=True) if results else pd.DataFrame()
+        results = classify_prepared(
+            self.model._evidence, self.pipeline, prepared, self.class_names, batch_size=batch_size
+        )
+        # `classes` is a dict; this CLI/DataFrame surface flattens it to one
+        # prob_<class> column per class instead.
+        rows = [
+            {k: v for k, v in result.items() if k != "classes"}
+            | {f"prob_{name}": prob for name, prob in result["classes"].items()}
+            for result in results
+        ]
+        out = pd.DataFrame(rows)
 
         if skipped:
             empty = pd.DataFrame({"object_id": skipped, "n_events_used": 0})

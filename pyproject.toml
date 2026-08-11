@@ -25,16 +25,21 @@ dependencies = [
 # configs are TOML, so this is only needed if you also read the native
 # tempo_photometry YAML configs.
 yaml = ["pyyaml>=6.0"]
+# The HTTP API (tempo_hyrax.serving.app). Not a base dependency: loading a bundle
+# in a script should not require a web stack. A serving container installs this
+# package with --no-deps plus these, and never pays for the hyrax import.
+serve = ["fastapi>=0.110", "uvicorn[standard]>=0.27"]
 
 [project.scripts]
 tempo-hyrax = "tempo_hyrax.run_hyrax:main"
+tempo-hyrax-serve = "tempo_hyrax.serving.app:main"
 
 [project.urls]
 Hyrax = "https://hyrax.readthedocs.io"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
-packages = ["tempo_hyrax"]
+packages = ["tempo_hyrax", "tempo_hyrax.serving"]
 
 [tool.setuptools.package-data]
 tempo_hyrax = ["config_*.toml"]
